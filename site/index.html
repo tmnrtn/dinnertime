@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dinnertime</title>
+<meta name="description" content="Plan and cook a big meal so everything is ready together">
+<meta name="theme-color" content="#f3f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131715" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app"><p class="empty">Loading…</p></div>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<output id="toast" aria-live="polite"></output>
+<input type="file" id="import" class="vh" accept="application/json,.json" data-import tabindex="-1" aria-hidden="true" aria-label="Import from a file">
+<output id="say" class="vh" aria-live="polite"></output>
+<div id="tip" role="tooltip" hidden></div>
+</body>
+</html>

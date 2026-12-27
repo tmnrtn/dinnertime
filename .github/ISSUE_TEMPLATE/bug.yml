@@ -1,0 +1,22 @@
+name: Something's wrong
+description: The plan, an alert or the page did something it shouldn't
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can it be made to happen again?
+      description: A meal saved as a file (the meal's menu, "Save a copy as a file") helps most when a plan is wrong. Take out names you don't want public.
+  - type: input
+    id: where
+    attributes:
+      label: Version, phone or computer, and browser
+      description: The version is at the bottom of Settings.
+    validations:
+      required: true

@@ -1,0 +1,13 @@
+{
+  "name": "dinnertime-e2e",
+  "private": true,
+  "description": "Browser tests (dev only: the app itself has no build step). README.md, Developing.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  }
+}

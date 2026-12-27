@@ -1,0 +1,15 @@
+data/
+.env
+docker-compose.override.yml
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+coverage.xml
+lcov.info
+.coverage
+test-results/
+playwright-report/
+.claude/
+CLAUDE.local.md

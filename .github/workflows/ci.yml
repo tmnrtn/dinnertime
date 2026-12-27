@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub's own runners, always: a runner at home would run whatever a pull request from a stranger told it to.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Lint
+        run: uvx ruff@0.17.6 check .
+      - name: Server tests
+        run: uv run --no-project --python 3.15 --with-requirements requirements.txt --with pytest --with pytest-cov pytest -q --cov=app --cov=accounts --cov=ai --cov-report=xml:coverage.xml
+      - name: Planner tests
+        run: |
+          node --test --experimental-test-coverage --test-coverage-include='site/**' \
+            --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info tests/*.test.js
+          for f in site/*.js; do node --check "$f"; done
+      - name: Shell script, compose file and image
+        run: |
+          shellcheck scripts/*.sh
+          docker compose config -q
+          docker compose build
+          # it has to start as an ordinary user, with nothing but /data to write to
+          docker run -d --name app --read-only --tmpfs /tmp --tmpfs /data:uid=10001 --cap-drop ALL ghcr.io/tmnrtn/dinnertime:latest
+          timeout 30 sh -c 'until docker exec app wget -qO- http://127.0.0.1:8102/health; do sleep 1; done'
+          test "$(docker exec app id -u)" = 10001
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            lcov.info
+
+  e2e:
+    # The real server and page in Chromium, and in WebKit as an iPhone (tests/e2e). The tests share a server, so they run one at a
+    # time; three jobs, each with its own, take about as long as each other. WebKit is slower, so it has two.
+    name: e2e (${{ matrix.browser }} ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, shard: 1/1, id: chromium }
+          - { browser: webkit, shard: 1/2, id: webkit-1 }
+          - { browser: webkit, shard: 2/2, id: webkit-2 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install
+        run: |
+          uv venv --python 3.15 .venv
+          uv pip install -r requirements.txt
+          cd tests/e2e
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser tests
+        working-directory: tests/e2e
+        env:
+          PYTHON: ../../.venv/bin/python
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.id }}
+          path: tests/e2e/playwright-report
+          retention-days: 14
+
+  sonarqube:
+    # For whoever has a SonarQube server and the two secrets below: skipped without them. Main only, because the Community Build
+    # analyses one branch. Informational: a red gate doesn't fail CI.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SONAR_TOKEN != ''
+        with:
+          fetch-depth: 0  # blame data for new-code detection
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.SONAR_TOKEN != ''
+        with:
+          name: coverage
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        if: env.SONAR_TOKEN != ''

@@ -1,0 +1,17 @@
+name: An idea
+description: Something that would make cooking the meal easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: What were you doing when you wanted it?
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What would help?
+  - type: markdown
+    attributes:
+      value: A new meat or fish timing needs a source, such as a food safety agency or the producers' body. Without one it can't go in.

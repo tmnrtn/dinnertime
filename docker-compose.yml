@@ -1,0 +1,40 @@
+# Dinnertime: plan and cook a big meal (README.md). Settings go in .env beside this file: copy .env.example.
+# Anything else you want different goes in docker-compose.override.yml, which git ignores.
+services:
+  dinnertime:
+    image: ghcr.io/tmnrtn/dinnertime:latest
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      # The address people open. Behind a proxy with HTTPS, https://dinner.example.com
+      - APP_URL=${APP_URL:-http://localhost:8102}
+      # Other names or addresses it answers to, separated by commas (192.168.1.20). It refuses any it doesn't know.
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
+      - NTFY_URL=${NTFY_URL:-https://ntfy.sh/}
+      - NTFY_PUBLIC_URL=${NTFY_PUBLIC_URL:-}
+      - NIMBLIST_URL=${NIMBLIST_URL:-https://nimblist.app}
+    # Optional: ANTHROPIC_API_KEY, SETUP_CODE and the rest in README -> Settings.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+    ports:
+      - "${HOST_PORT:-8102}:8102"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8102/health"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  data:
