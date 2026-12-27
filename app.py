@@ -980,8 +980,7 @@ def change_user(admin, user_id, body):
         raise ApiError(409, "You can't change this for yourself. Ask another admin.")
     with lock, db() as c:
         the_user(c, user_id)
-        for k, v in body.items():
-            c.execute(f"UPDATE users SET {k}=? WHERE id=?", (v, user_id))
+        c.execute("UPDATE users SET admin=COALESCE(?, admin), claude=COALESCE(?, claude) WHERE id=?", (body.get("admin"), body.get("claude"), user_id))
     return all_users()
 
 

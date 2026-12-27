@@ -293,7 +293,7 @@ const claudeHelp = () => (who && !who.admin ? "Claude isn't turned on for you. A
 
 function parseRoute() {
   const p = location.hash.replace(/^#\/?/, "").split("/");
-  if (p[0] === "m" && p[1]) return { view: "meal", id: p[1], tab: ["dishes", "kitchen", "plan", "cook", "shopping", "display"].includes(p[2]) ? p[2] : "dishes" };
+  if (p[0] === "m" && /^[\w-]{1,64}$/.test(p[1])) return { view: "meal", id: p[1], tab: ["dishes", "kitchen", "plan", "cook", "shopping", "display"].includes(p[2]) ? p[2] : "dishes" };
   if (p[0] === "settings") return { view: "settings" };
   if (p[0] === "signin") return { view: "signin" };
   if (p[0] === "join" && p[1]) return { view: "join", token: p[1] };

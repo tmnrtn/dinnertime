@@ -37,6 +37,12 @@ test("a new device asks who you are, and says when that's wrong", async ({ brows
   await context.close();
 });
 
+test("a link with something odd for a meal goes home", async ({ page }) => {
+  await page.goto('/#/m/"><img src=x>/cook');
+  await expect(home(page)).toBeVisible();
+  await expect(page.locator("img")).toHaveCount(0);
+});
+
 test("a server nobody has set up asks for its code", async ({ browser }) => {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, serviceWorkers: "block" }), page = await context.newPage();
   await page.route("**/api/me", (r) => r.fulfill({ json: { user: null, setup: true } }));
