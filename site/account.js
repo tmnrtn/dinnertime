@@ -6,14 +6,15 @@ const MIN_PASSWORD = 10;
 
 const field = (label, attrs, value = "") => `<label>${label}<input ${attrs} value="${esc(value)}" required></label>`;
 const nameField = (value = "", more = "") => field("Your name", `name="name" autocomplete="username" autocapitalize="words" maxlength="40" ${more}`, value);
-const newPassword = (label = "Password", name = "password") => `${field(label, `type="password" name="${name}" autocomplete="new-password" minlength="${MIN_PASSWORD}" maxlength="200"`)}
+const newPassword = (label = "Password", name = "password") => field(label, 'type="password" name="' + name + '" autocomplete="new-password" minlength="' + MIN_PASSWORD + '" maxlength="200"') + `
   <p class="hint">At least ${MIN_PASSWORD} characters. A few words you'll remember is fine.</p>`;
 const form = (go, fields, button) => `<form class="card form door" data-go="${go}">${fields}<p class="bad" role="alert" hidden></p><button class="btn primary wide">${button}</button></form>`;
 
+const setupFields = () => `${field("Setup code", 'name="code" autocomplete="off" autocapitalize="off" spellcheck="false"')}
+    <p class="hint">It's in the server's log: <code>docker compose logs dinnertime</code></p>${nameField()}${newPassword()}`;
 /** The first page of a server nobody has set up. */
 export const setupForm = () => `<h2>Set up Dinnertime</h2><p>There are no accounts here yet. The first one is the admin, who invites everybody else. Anything planned here before there were accounts becomes theirs.</p>
-  ${form("set-up", `${field("Setup code", 'name="code" autocomplete="off" autocapitalize="off" spellcheck="false"')}
-    <p class="hint">It's in the server's log: <code>docker compose logs dinnertime</code></p>${nameField()}${newPassword()}`, "Create the account")}`;
+  ${form("set-up", setupFields(), "Create the account")}`;
 
 export const signInForm = (name = "") => `<h2>Sign in</h2>
   ${form("sign-in", nameField(name) + field("Password", 'type="password" name="password" autocomplete="current-password" maxlength="200"'), "Sign in")}
@@ -47,7 +48,7 @@ export function peopleCard(list, who, now = Date.now()) {
     return `<li class="card"><b>${name}</b>${tick("claude", "Can use Claude, on this server's key")}${tick("admin", "Admin: can change the server's settings and accounts")}
       <div class="menu"><button class="btn small" data-act="reset-user" data-id="${id}">New password link<span class="vh"> for ${name}</span></button><button class="btn small danger" data-act="remove-user" data-id="${id}">Remove<span class="vh"> ${name}</span></button></div></li>`;
   };
-  const link = (x) => `<li><span><b>${x.name ? `New password for ${esc(x.name)}` : "Invitation"}</b><small>Not used yet. Works for ${lasts(x.expires, now)}</small></span><button class="btn small" data-act="drop-link" data-id="${esc(x.id)}">Cancel<span class="vh"> this link</span></button></li>`;
+  const link = (x) => `<li><span><b>${x.name ? "New password for " + esc(x.name) : "Invitation"}</b><small>Not used yet. Works for ${lasts(x.expires, now)}</small></span><button class="btn small" data-act="drop-link" data-id="${esc(x.id)}">Cancel<span class="vh"> this link</span></button></li>`;
   const links = list.links.length ? `<ul class="next">${list.links.map(link).join("")}</ul>` : "";
   return `<h2>People</h2><ul class="cards people">${list.users.map(person).join("")}</ul>${links}<button class="btn wide" data-act="invite">Invite somebody</button>`;
 }
@@ -62,7 +63,8 @@ export const secretBox = (label, value, hint) => `<label>${label}<input id="secr
 export function shareBody({ owner, with: guests }, everybody, who) {
   if (owner.id !== who.id) {
     const rest = guests.filter((g) => g.id !== who.id).map((g) => esc(g.name));
-    return `<p>This is <b>${esc(owner.name)}</b>'s meal${rest.length ? `, also shared with ${rest.join(", ")}` : ""}. You can change anything in it, and only ${esc(owner.name)} can delete it or share it.</p>`;
+    const also = rest.length ? ", also shared with " + rest.join(", ") : "";
+    return `<p>This is <b>${esc(owner.name)}</b>'s meal${also}. You can change anything in it, and only ${esc(owner.name)} can delete it or share it.</p>`;
   }
   if (!everybody.length) return `<p>Nobody else has an account here yet.</p>${who.admin ? '<p><a href="#/settings" data-act="close-link">Invite somebody in Settings</a></p>' : '<p class="hint">Ask whoever runs this server to invite them.</p>'}`;
   const has = new Set(guests.map((g) => g.id));

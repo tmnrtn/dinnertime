@@ -92,6 +92,7 @@ COOKIE = "dinnertime_session"
 OWN_DOCS = {"my-kitchen", "my-dishes"}  # everybody has their own of these, under the same name
 
 JSON_TYPE = "application/json"
+NO_DOC = "no such document"
 MAX_BODY = 3_000_000
 MAX_DOC = 1_000_000
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -234,7 +235,7 @@ def post_ops(doc_id, ops, owner=None):
         cur = get_doc(doc_id)
         if cur is None:
             if not isinstance(ops[0], dict) or ops[0].get("p") != []:
-                raise ApiError(404, "no such document")
+                raise ApiError(404, NO_DOC)
             cur = {"rev": 0, "doc": {}}
         doc = cur["doc"]
         for op in ops:
@@ -283,7 +284,7 @@ def edit_doc(user, doc_id, ops):
     sid = stored_id(user, doc_id)
     with lock:
         if role(user, sid) == "stranger":
-            raise ApiError(404, "no such document")
+            raise ApiError(404, NO_DOC)
         return {**post_ops(sid, ops, user.id), "id": doc_id}
 
 
@@ -293,7 +294,7 @@ def owned(user, doc_id):
     if who == "guest":
         raise ApiError(403, "Only the person whose meal it is can do that.")
     if who != "owner":
-        raise ApiError(404, "no such document")
+        raise ApiError(404, NO_DOC)
     return doc_id
 
 
@@ -336,7 +337,7 @@ def list_docs(user, deleted=False):
 
 def shares(user, doc_id):
     if role(user, check_id(doc_id)) not in ("owner", "guest"):
-        raise ApiError(404, "no such document")
+        raise ApiError(404, NO_DOC)
     with db() as c:
         owner = c.execute("SELECT u.id, u.name FROM docs d JOIN users u ON u.id = d.owner WHERE d.id=?", (doc_id,)).fetchone()
         guests = c.execute("SELECT u.id, u.name FROM shares s JOIN users u ON u.id = s.user WHERE s.doc=? ORDER BY u.name", (doc_id,)).fetchall()
@@ -395,6 +396,13 @@ def may_use_claude(user):
     return user.admin or user.claude
 
 
+def secret_state(v, stored):
+    """What the page is told about a secret setting: whether it's set, and whether by the app or the server's environment."""
+    if stored:
+        return {"set": bool(v), "source": "app"}
+    return {"set": bool(v), "source": "server" if v else ""}
+
+
 def public_settings(user):
     with db() as c:
         stored = {r["k"] for r in c.execute("SELECT k FROM settings UNION SELECT k FROM user_settings WHERE user=?", (user.id,))}
@@ -402,14 +410,7 @@ def public_settings(user):
            "ntfy_server": host_of(NTFY_PUBLIC_URL or NTFY_URL), "nimblist_server": host_of(NIMBLIST_URL), "version": VERSION}
     for name, (_, secret, _) in SETTINGS.items():
         v = setting(name, user.id)
-        if secret:
-            if name in stored:
-                source = "app"
-            else:
-                source = "server" if v else ""
-            out[name] = {"set": bool(v), "source": source}
-        else:
-            out[name] = v
+        out[name] = secret_state(v, name in stored) if secret else v
     if not user.admin:
         out["ai_key"] = {"set": out["ai_key"]["set"] and may_use_claude(user), "source": "admin"}
     out["ntfy_people"] = people_topics(user.id)

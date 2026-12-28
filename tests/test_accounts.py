@@ -82,7 +82,7 @@ def test_the_first_account_needs_the_code_and_gets_what_was_here(empty, monkeypa
 def test_signing_in_and_out(server):
     status, body = call(f"{server}/api/login", {"name": "tom", "password": "wrong password"}, headers={"Cookie": ""})
     unknown = call(f"{server}/api/login", {"name": "nobody", "password": "wrong password"}, headers={"Cookie": ""})
-    assert (status, body) == unknown
+    assert unknown == (status, body)
     assert status == 403
     assert enter(server, "phone", "login", {"name": " TOM ", "password": PASSWORD})["name"] == "Tom"
     enter(server, "laptop", "login", {"name": "Tom", "password": PASSWORD})
