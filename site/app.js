@@ -216,7 +216,10 @@ function letIn(user, entered = false) {
   signInAs(user);
   door = null;
   if (entered) joining = null;
-  if (!outside) { if (!same) render(); return; }
+  if (!outside) {
+    if (!same) render();
+    return;
+  }
   if (done) history.replaceState(null, "", "#/");
   settingsFresh = false;
   route = { view: "" };       // so that go() fetches everything
@@ -257,7 +260,7 @@ async function enter(path, el, body) {
 }
 /** Pass on a link, by whatever means the device has. */
 async function passOn(value) {
-  try { if (navigator.share && /^http/.test(value)) await navigator.share({ url: value }); else { await navigator.clipboard.writeText(value); toast("Copied"); } } catch { $("#secret")?.select(); }
+  try { if (navigator.share && value.startsWith("http")) await navigator.share({ url: value }); else { await navigator.clipboard.writeText(value); toast("Copied"); } } catch { $("#secret")?.select(); }
 }
 const linkFor = (token) => `${settings?.app_url || location.origin + location.pathname.replace(/\/$/, "")}/#/join/${token}`;
 function linkSheet(token, name = "") {
@@ -402,7 +405,10 @@ function homeView() {
   const card = (x) => `<li><a class="card meal" href="#/m/${esc(x.id)}${x.live ? "/cook" : ""}">
       <span class="top"><b>${esc(x.name)}</b>${x.live ? '<span class="tag live">Cooking now</span>' : `<span class="tag">${daysAway(toMin(x.serveAt), now)}</span>`}</span>
       <span class="sub">${esc(dayFmt.format(new Date(x.serveAt)))}, ${clock(toMin(x.serveAt))} · ${plural(x.dishes, "dish", "dishes")}${fromWhom(x)}</span>${coming(x)}</a></li>`;
-  const fromWhom = (x) => { if (x.by) return ` · ${esc(x.by)}'s`; return x.shared ? " · Shared" : ""; };
+  const fromWhom = (x) => {
+    if (x.by) return ` · ${esc(x.by)}'s`;
+    return x.shared ? " · Shared" : "";
+  };
   // The next job, for a meal that's still to come; or that it can't be opened from here just now.
   const coming = (x) => {
     if (x.live || over(x)) return "";
@@ -544,11 +550,11 @@ function kitchenTab(m) {
   const fanNote = kit.some((r) => r.kind === "oven" && r.fan === false) ? " Dish temperatures are for fan ovens; the plan adds 20°C for a conventional one." : "";
   const shelves = kit.some((r) => r.kind === "oven") ? `<p class="hint">Shelves means how many trays fit at once with room to brown. Things in one oven have to share a temperature.${fanNote}</p>` : "";
   const option = (b) => ([k, t]) => `<option value="${k}" ${String(b.who || "") === k ? "selected" : ""}>${esc(t)}</option>`;
-  const who = (b) => (cookCount(m) > 1 ? `<label>Who<select data-busy="${esc(b.id)}" data-f="who">${[["", "Everyone"], ...cookList(m)].map(option(b)).join("")}</select></label>` : "");
+  const whoField = (b) => (cookCount(m) > 1 ? `<label>Who<select data-busy="${esc(b.id)}" data-f="who">${[["", "Everyone"], ...cookList(m)].map(option(b)).join("")}</select></label>` : "");
   const busyRow = (b) => `<li class="card res"><div class="line"><label class="grow">What<input data-busy="${esc(b.id)}" data-f="name" value="${esc(b.name)}" maxlength="40"></label>
     <button class="btn icon" data-act="del-busy" data-id="${esc(b.id)}" aria-label="Remove ${esc(b.name)}">${icon("bin")}</button></div>
     <div class="fields times"><label>From<input type="time" data-busy="${esc(b.id)}" data-f="from" value="${esc(b.from)}"></label><label>To<input type="time" data-busy="${esc(b.id)}" data-f="to" value="${esc(b.to)}"></label>
-    ${who(b)}</div></li>`;
+    ${whoField(b)}</div></li>`;
   const busyList = Object.keys(m.busy || {}).length ? `<ul class="cards">${inOrder(m.busy).map(busyRow).join("")}</ul>` : "";
   const busy = day ? `<h2>Busy times</h2>
   ${busyList}
@@ -1825,10 +1831,10 @@ function usesField(st, i, kits, kinds) {
 /** Who does it, and whether it's done ahead. */
 function whoAndWhen(m, st, i) {
   const pick = stagePick(i), cooks = cookList(m);
-  const who = st.hands && cooks.length > 1 ? pick("who", "Who", [["", "Anyone"], ...cooks.map(([k, t]) => [k, t]), ...cooks.map(([k, t]) => ["-" + k, "Anyone but " + t])], st.who) : "";
+  const whoPick = st.hands && cooks.length > 1 ? pick("who", "Who", [["", "Anyone"], ...cooks.map(([k, t]) => [k, t]), ...cooks.map(([k, t]) => ["-" + k, "Anyone but " + t])], st.who) : "";
   const ahead = st.hands || st.uses ? pick("ahead", "Do this ahead", [["", "No, as late as it can be"], ...Object.entries(AHEAD)], st.ahead) : "";
   const at = st.ahead === "at" ? pick("aheadDays", "Day", [["", "The day of the meal"], ["1", "The day before"], ...[2, 3, 4, 5, 6, 7].map((k) => [String(k), `${k} days before`])], Number(st.aheadDays) || "") + `<label>Start at<input type="time" data-s="${i}" data-f="aheadAt" value="${esc(st.aheadAt || "")}"></label>` : "";
-  return `<div class="row">${who}
+  return `<div class="row">${whoPick}
       ${ahead}
       ${at}</div>`;
 }
@@ -2703,8 +2709,8 @@ const actions = {
   hear: () => { unlockAudio(); setTimeout(chime, 200); localStorage.setItem("dt:heard", "1"); render(true); },
   allow: () => { void Notification.requestPermission().then(() => render(true)); },
   "try-ntfy": async () => {
-    const m = meal(), who = myTopic(m) ? m.names[me()] : "";
-    try { await api("settings/test-ntfy", { method: "POST", body: who ? { who } : {}, timeout: 15000 }); sentTest = true; toast("Sent. Did it arrive?"); render(true); } catch (e) { toast(e.message, { ms: 6000 }); }
+    const m = meal(), cook = myTopic(m) ? m.names[me()] : "";
+    try { await api("settings/test-ntfy", { method: "POST", body: cook ? { who: cook } : {}, timeout: 15000 }); sentTest = true; toast("Sent. Did it arrive?"); render(true); } catch (e) { toast(e.message, { ms: 6000 }); }
   },
   arrived: () => { localStorage.setItem("dt:arrived", "1"); render(true); },
   "test-ai": async (_, btn) => {
@@ -2726,7 +2732,7 @@ const actions = {
     const rows = Object.fromEntries($$("[data-person]").map((el) => [el.dataset.person, el.value.trim()]));
     try { settings = await api("settings", { method: "POST", body: { ntfy_people: rows } }); toast("Saved"); render(true); } catch (e) { toast(e.message); }
   },
-  "test-person": async (who) => { try { await api("settings/test-ntfy", { method: "POST", body: { who }, timeout: 15000 }); toast(`Sent to ${who}'s topic`); } catch (e) { toast(e.message, { ms: 6000 }); } },
+  "test-person": async (person) => { try { await api("settings/test-ntfy", { method: "POST", body: { who: person }, timeout: 15000 }); toast(`Sent to ${person}'s topic`); } catch (e) { toast(e.message, { ms: 6000 }); } },
 
   times: timesSheet,
   "started-ago": (sid, btn) => { closeSheet(); edit(adjustOps(meal(), sid, nowMin(), { start: meal().live.stages[sid].s - Number(btn.dataset.v) })); toast(`Started at ${clock(meal().live.stages[sid].s)}, so it's until ${clock(liveStages(meal(), nowMin())[sid].e)}`); },
@@ -3402,14 +3408,18 @@ function go() {
   if (route.view === "signin") void findOut();
   if (stranger()) return;
   if (was.view !== route.view || was.id !== route.id) { scrollTo(0, 0); void pull(); } else if (route.tab === "display" || route.tab === "shopping") scrollTo(0, 0);
+  fetchFor(was);
+  if (route.tab === "cook" && was.tab !== "cook") void checkPhone();
+  void keepAwake();
+}
+/** Fetch what the page now shown needs, having come from `was`. */
+function fetchFor(was) {
   if (route.view === "settings" || !settingsFresh) void loadSettings();
   if (route.view === "settings") void loadUsers();
   if (route.view === "meal" && was.id !== route.id) void store.pull(LIBDOC);
   if (route.view === "home" || route.view === "mine" || route.view === "settings" || (route.view === "meal" && was.id !== route.id)) void store.pull(KITCHEN);
   if (route.view === "home" || route.view === "mine") void store.pull(LIBDOC);
   if (route.view === "home") void loadDeleted();
-  if (route.tab === "cook" && was.tab !== "cook") void checkPhone();
-  void keepAwake();
 }
 
 let beats = 0;
