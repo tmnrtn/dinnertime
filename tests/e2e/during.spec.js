@@ -1,5 +1,5 @@
 /* Putting things right while cooking, stopping and carrying on, the thermometer, the display, and whether a phone's ready. */
-import { test, expect, act, tab, seed, stage, oven, dishes, doc, op, synced } from "./helpers.js";
+import { test, expect, act, tab, seed, stage, oven, dishes, doc, op, synced, runSettled } from "./helpers.js";
 
 const at = (hm, day = 25) => new Date(`2026-12-${day}T${hm}:00Z`);
 const min = (hm) => at(hm).getTime() / 60000;
@@ -96,10 +96,10 @@ test("a reminder partway through a stage waits on the Plan and Cook tabs until i
   const card = page.locator(".do", { hasText: "Take the <foil> off" }), row = page.locator(".rs-remind", { hasText: "take the <foil> off" });
   await expect(row).toBeVisible();
   await expect(card).toHaveCount(0);
-  await page.clock.runFor("01:05");
+  await runSettled(page, 65_000);          // measured below, so the page mustn't be going on and offline
   await expect(page.locator("#toast")).toContainText("Joint: take the <foil> off");
   await expect(card).toContainText("Due now");
-  await page.clock.runFor("04:00");                      // the message has gone, and this hasn't
+  await runSettled(page, 240_000);                      // the message has gone, and this hasn't
   await expect(page.locator("#toast")).not.toHaveClass(/(^| )on( |$)/);
   await expect(card).toContainText("Due 4 min ago");
   await expect(card).toBeInViewport({ ratio: 1 });

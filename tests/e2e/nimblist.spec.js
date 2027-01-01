@@ -68,3 +68,16 @@ test("Claude can work out a recipe's stages, from the whole recipe", async ({ pa
   await expect.poll(async () => Object.values((await doc(page)).dishes)[0]?.stages.map((s) => s.min)).toEqual([15, 45]);
   expect(Object.values((await doc(page)).dishes)[0].recipe.ingredients).toHaveLength(2);
 });
+
+test("recipes still come if a dish is being added before the settings have arrived", async ({ page }) => {
+  await page.request.post("/api/settings", { data: { nimblist_key: "nbl_test" } });
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  await page.route("**/api/settings", async (r) => { await held; await r.continue(); });
+  await seed(page, {});
+  await act(page, "add-dish").click();
+  await expect(page.locator("#find")).toBeVisible();
+  await expect(act(page, "pick-recipe")).toHaveCount(0);
+  answer();
+  await expect(act(page, "pick-recipe")).toHaveCount(6);
+});

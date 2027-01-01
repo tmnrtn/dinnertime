@@ -2328,11 +2328,13 @@ async function writeNotes() {
 /* ---------- settings ---------- */
 
 async function loadSettings() {
+  const had = nimblistReady();
   try { settings = await api("settings"); settingsFresh = true; } catch { /* offline: features that need it say so */ }
   localStorage.setItem("dt:settings", JSON.stringify(settings));
   // A sheet opened before the answer came may be missing what Claude adds to it.
   if ($("#describe")) $("#describe").hidden = !aiReady();
   if ($("#find")) showFound($("#find").value);
+  if ($("#find") && !had) void loadRecipes();          // it couldn't be known then that there are any
   if (sheet.open && $("#no-key") && aiReady()) chatSheet();
   render();
 }
