@@ -60,6 +60,9 @@ no phone alerts are sent, so don't update in the middle of cooking.
 
 ## Using it
 
+A meal has a serving time, or is "As soon as possible": that's the soonest everything could be ready if you started now, and it moves with
+the clock until you press Start cooking. While cooking, it's under Move dinner too.
+
 1. **Dishes:** add what you're cooking. About 75 common dishes and jobs come with suggested stages and timings, scaled to the
    number of people and the joint's weight, which follow each other as you change them. Beef and lamb can be done as you like
    them, and a frozen turkey gets its days in the fridge. With [Nimblist](https://nimblist.app) connected, your recipes there are in the
@@ -143,6 +146,10 @@ moves by as little as the search can find. That includes something already cooki
 before the meal slip first; puddings slip on their own. Resting and cooling start and finish by themselves. Any edit
 that would move the plan is shown first, with what it changes.
 
+**As soon as possible** is kept as the minute it was worked out from (`asap`), with the serving time that came of it (`soonest()`), so that every device
+has the same plan. A page that's open works it out again when it's more than 5 minutes out of date, and starting to cook does it a last time and
+gives the meal that time for good.
+
 **Before cooking,** jobs ticked off early are kept in `early`, and a meal that's been stopped for now in `paused`. Both are fixed in the
 plan, whatever the time is. Reminders for a planned meal are alerts marked `plan`, which the server sends only while it isn't being cooked.
 
@@ -153,8 +160,8 @@ for a dashboard or a speaker, with a key from Settings (`Authorization: Bearer <
 
 **Syncing.** Edits are path-level "set" operations, applied locally, queued in `localStorage`, and sent when the server
 answers. Two people can tap different things at once, and a phone that was offline catches up. For the same field, the
-last write wins. Two marks keep an offline phone from doing harm: `init` creates something only if it isn't there (the first tick on a
-list), and `idle` is planning, ignored once the meal is being cooked. A schedule carries a stamp of what it was worked out from (`stampOf()`), so a device that receives a
+last write wins. Marks keep an offline phone from doing harm: `init` creates something only if it isn't there (the first tick on a
+list), and `idle` is planning, ignored once the meal is being cooked. A third, `soon`, is for "as soon as possible", ignored once somebody has chosen a time. A schedule carries a stamp of what it was worked out from (`stampOf()`), so a device that receives a
 merged meal can tell the plan is out of date: it re-plans, or while cooking says so and leaves the times alone. An answer
 that was overtaken by an edit is ignored, and a document is only started (`new`) if there isn't one. Meals that are coming up are
 downloaded from the home page, so that they're there offline before they've been opened. When a phone's storage is full, old meals go first.

@@ -45,9 +45,10 @@ const key = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 /** `new` on an op for a whole document starts it only if there isn't one: a device that hasn't seen it can't replace it. `init` does the
  *  same for part of one, such as the first tick on a list. `idle` is part of planning: from a phone that was offline, it mustn't
- *  replace the times of a meal that somebody has started cooking since. */
+ *  replace the times of a meal that somebody has started cooking since. `soon` is the soonest a meal could be, worked out again as
+ *  time goes by: it mustn't replace a time that somebody has chosen since. */
 export function applyOp(doc, op) {
-  if (op.idle && doc?.live) return doc;
+  if ((op.idle && doc?.live) || (op.soon && !doc?.asap)) return doc;
   if (!op.p.length) return op.new && Object.keys(doc || {}).length ? doc : structuredClone(op.v);
   let node = doc;
   for (const k of op.p.slice(0, -1)) {
@@ -124,7 +125,7 @@ export class Store {
     this.gone.delete(id);
     if (doc.kind === "meal") {
       const { by, shared } = this.list().find((m) => m.id === id) || {};
-      const row = { ...(by ? { by } : {}), ...(shared ? { shared } : {}), id, name: doc.name, serveAt: doc.serveAt, dishes: Object.keys(doc.dishes).length, live: !!doc.live };
+      const row = { ...(by ? { by } : {}), ...(shared ? { shared } : {}), id, name: doc.name, serveAt: doc.serveAt, dishes: Object.keys(doc.dishes).length, live: !!doc.live, ...(doc.asap ? { asap: true } : {}) };
       write(LIST, [row, ...this.list().filter((m) => m.id !== id)].sort((a, b) => (a.serveAt < b.serveAt ? 1 : -1)));
     }
     this.#save([...this.#load(), ...ops.map((op) => ({ id, op, k: key() }))]);

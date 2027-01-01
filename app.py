@@ -23,7 +23,8 @@ happens in the browser (site/planner.js), so cooking keeps working if this serve
                                    {"missing": true} if there is none
   POST   /api/docs/<id>/ops        {"ops": [{"p": [path...], "v": value} | {"p": [...], "del": true}]}
                                    {"p": [], "v": {...}, "new": true} starts a document only if there isn't one; "init": true does that
-                                   for part of one, and "idle": true is ignored if the meal is being cooked
+                                   for part of one, and "idle": true is ignored if the meal is being cooked,
+                                   and "soon": true unless it's to be as soon as possible
   DELETE /api/docs/<id>            kept for 30 days, so that it can come back
   GET    /api/docs/<id>/shares     {"owner": {"id", "name"}, "with": [{"id", "name"}]}
   POST   /api/docs/<id>/shares     {"user": id}
@@ -209,6 +210,8 @@ def apply_op(doc, op):
     path = op_path(op)
     if op.get("idle") and isinstance(doc, dict) and doc.get("live"):
         return doc  # planning, from a phone that didn't know it's being cooked
+    if op.get("soon") and isinstance(doc, dict) and not doc.get("asap"):
+        return doc  # the soonest it could be, from one that didn't know it's been given a time
     if not path:
         return replace_doc(doc, op)
     node = parent_of(doc, path)
@@ -330,6 +333,7 @@ def list_docs(user, deleted=False):
             continue
         out.append({"id": r["id"], "rev": r["rev"], "updated": r["updated"], "name": d.get("name"),
                     "serveAt": d.get("serveAt"), "dishes": len(d.get("dishes") or {}), "live": bool(d.get("live")),
+                    **({"asap": True} if d.get("asap") else {}),
                     **({"by": r["by"]} if r["owner"] != user.id else {}), **({"shared": True} if r["shared"] else {}),
                     **({"deleted": r["deleted"]} if deleted else {})})
     return sorted(out, key=lambda m: str(m["serveAt"] or ""), reverse=True)

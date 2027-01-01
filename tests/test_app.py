@@ -636,3 +636,14 @@ def test_meals_at_the_same_time_are_listed_in_the_order_they_were_last_edited(se
         ops(server, m, {"p": [], "v": MEAL})
     ops(server, "m1", {"p": ["name"], "v": "Edited"})
     assert [m["id"] for m in call(f"{server}/api/docs")[1]] == ["m2", "m3", "m1"]
+
+
+def test_the_soonest_a_meal_could_be_never_replaces_a_time_somebody_chose(server):
+    ops(server, "m1", {"p": [], "v": {**MEAL, "asap": 100}})
+    assert call(f"{server}/api/docs")[1][0]["asap"] is True
+    soon = [{"p": ["asap"], "v": 200, "soon": True}, {"p": ["serveAt"], "v": "2026-12-25T19:00", "soon": True}]
+    _, d = ops(server, "m1", *soon)
+    assert (d["doc"]["asap"], d["doc"]["serveAt"]) == (200, "2026-12-25T19:00")
+    _, d = ops(server, "m1", {"p": ["serveAt"], "v": "2026-12-25T20:00"}, {"p": ["asap"], "del": True}, *soon)
+    assert (d["doc"].get("asap"), d["doc"]["serveAt"]) == (None, "2026-12-25T20:00")
+    assert "asap" not in call(f"{server}/api/docs")[1][0]

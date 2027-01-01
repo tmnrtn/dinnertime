@@ -129,3 +129,60 @@ test("more people: the dishes that depend on it are offered, and changed only if
   await act(page, "resize").click();
   await expect.poll(roast).toBe(2);
 });
+
+test("a meal can be as soon as possible: it moves with the time until it's started, or given one", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-20T17:00:00Z") });
+  await page.goto("/");
+  await act(page, "new-meal").click();
+  await page.fill("[name=name]", "Tea");
+  await page.getByLabel("As soon as possible").check();
+  await expect(page.getByLabel("Serve at")).toBeDisabled();
+  await page.locator("[name=starter]").setChecked(false);
+  await act(page, "create-meal").click();
+  await expect(page.locator(".headline")).toContainText("ASAP");
+  await addDish(page, "roast pot", "Roast potatoes");
+  await expect(page.locator(".headline")).toContainText("Serving, if you start now");
+  const time = async () => (await doc(page)).serveAt;
+  const first = await time();
+  expect(first > "2026-12-20T18:00" && first < "2026-12-20T19:30").toBe(true);
+  await expect(page.locator(".headline .time")).toHaveText(first.slice(11));
+
+  // left alone for a while, it's later
+  await page.clock.runFor(20 * 60000);
+  await expect.poll(async () => (new Date(await time()) - new Date(first)) / 60000).toBeGreaterThanOrEqual(14);
+  await tab(page, "Plan");
+  await expect(page.locator(".hero")).toContainText("Serving, if you start now");
+  await expect(page.locator("main")).not.toContainText("job was due");
+  await page.goto("/#/");
+  await expect(page.locator(".card.meal")).toContainText("as soon as possible");
+  await page.locator(".card.meal").click();
+
+  // given a time, it keeps it
+  await act(page, "edit-meal").click();
+  await page.getByLabel("As soon as possible").uncheck();
+  await page.fill("[name=serveAt]", "2026-12-20T21:00");
+  await act(page, "save-meal").click();
+  await expect(page.locator(".headline .time")).toHaveText("21:00");
+  expect((await doc(page)).asap).toBeUndefined();
+
+  // and back: started, it has a time that stays put
+  await act(page, "edit-meal").click();
+  await page.getByLabel("As soon as possible").check();
+  await act(page, "save-meal").click();
+  await expect(page.locator(".headline")).toContainText("Serving, if you start now");
+  await tab(page, "Cook");
+  await act(page, "start-cooking").click();
+  await expect(page.locator(".cookhead")).toContainText("Serving");
+  const m = await doc(page), set = m.serveAt;
+  expect(m.asap).toBeUndefined();
+  await expect(page.locator(".behind")).toHaveCount(0);
+  await page.clock.runFor(8 * 60000);
+  expect(await time()).toBe(set);
+
+  // while cooking, it's one of the ways to move dinner, and shown first
+  await act(page, "shift").click();
+  await act(page, "soonest").click();
+  await expect(page.locator("#sheet")).toContainText("Adjust the plan");
+  await act(page, "accept-plan").click();
+  await expect.poll(time).not.toBe(set);
+});

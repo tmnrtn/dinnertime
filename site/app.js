@@ -3,18 +3,18 @@
 import {
   KINDS, TOLERANCE, BREATHER, DISH_UP, NAG, plan, span, toMin, isHot, dial, inOrder, stampOf, alertStamp, busyTimes, couldGoAhead,
   cookCount, cookName, liveStages, liveItems, ovenSteps, runSheet, drift, alerts, reminders, asPlaced, resourcesFor, MAX_STAGE,
-  earlyJobs, nextJob, planAlerts, stillFrozen,
+  earlyJobs, nextJob, planAlerts, stillFrozen, floating, overtaken,
 } from "./planner.js";
 import { LIBRARY, CATEGORIES, GENERIC, CONTAINS, find, doneChoices, weightFor } from "./library.js";
 import { Store, api, signedInAs, signInAs, wipe } from "./store.js";
 import { SOURCE, setupForm, signInForm, joinForm, passwordForm, accountCard, peopleCard, inviteForm, secretBox, shareBody } from "./account.js";
 import {
   esc, plural, clock, dayFmt, dayKey, when, localInput, kindOf as kindIn, place, describe, ovenText, readyText, AHEAD, aheadText, checkOf, checkAsk,
-  needsText, daysAway, tidyRows, alertWords, spoken, statusLine, replanSummary, kitchenText, mealText, recipeText, changeText,
+  needsText, daysAway, tidyRows, alertWords, spoken, statusLine, replanSummary, kitchenText, mealText, recipeText, changeText, servingLabel,
 } from "./words.js";
 import {
   applyOps, findStage, agenda, endedBy, startOps, doneOps, undoOps, extendOps, timerOps, readActions, protect, record, surprises,
-  lateTicks, keptPlan, startOverOps, dialLogOps, undoDialOps, adjustOps, moveOps, earlyOps, undoEarlyOps, missed, beginOps, pauseOps, resumeOps, readingOps, readings, estimate, withActs, nudged, nudgesDue, nudgeOps,
+  lateTicks, keptPlan, startOverOps, dialLogOps, undoDialOps, adjustOps, moveOps, earlyOps, undoEarlyOps, missed, beginOps, asapOps, soonestOps, pauseOps, resumeOps, readingOps, readings, estimate, withActs, nudged, nudgesDue, nudgeOps,
 } from "./cooking.js";
 import { uid, NUM, stagesFrom, dishFrom, dishFromAi, dishFromRecipe, recipeFromText, recipeChange, notesOps, onceFrom, newOnce, longer, amountsFor, menuDishes, libraryText, libraryEntry, retime, resize, savedFields, kitchenOf, sameKitchen, kitchenOps,
   bundle, unbundle } from "./suggest.js";
@@ -111,10 +111,11 @@ function alertOps(m) {
   const list = m.live ? withActs(m, alerts(m, now, words), now, words, (d, st) => !!checkOf(d, st), uid, m.alerts || []) : planAlerts(m, now, words);
   return [{ p: ["alerts"], v: list.map((a) => ({ ...a, say: spoken(a.title) })) }, { p: ["alertsFor"], v: alertStamp(m) }];
 }
-/** The plan for a meal that isn't being cooked, and the reminders that go with it. */
-function planOps(m) {
+/** The plan for a meal that isn't being cooked, and the reminders that go with it. If it's to be as soon as possible, its time too. */
+function planOps(was) {
+  const soon = asapOps(was, nowMin()), m = applyOps(was, soon);
   const schedule = Object.keys(m.dishes).length ? keptPlan(m) || plan(m) : null;
-  return [{ p: ["schedule"], v: schedule }, ...alertOps({ ...m, schedule })].map((op) => ({ ...op, idle: true }));
+  return [...soon, ...[{ p: ["schedule"], v: schedule }, ...alertOps({ ...m, schedule })].map((op) => ({ ...op, idle: true }))];
 }
 /** Everything that follows from a change to a meal. */
 const follow = (m) => (m.live ? alertOps(m) : planOps(m));
@@ -122,8 +123,14 @@ const follow = (m) => (m.live ? alertOps(m) : planOps(m));
 /** Save edits to the meal. While planning, the schedule is worked out again straight away. While cooking it's left
  *  alone: times shouldn't jump about under someone mid-task. Edits that move the plan go through change(). */
 function edit(ops) {
+  const sets = (k) => ops.some((op) => op.p[0] === k);
+  if (meal().asap && sets("serveAt") && !sets("asap")) ops = [...ops, { p: ["asap"], del: true }];          // it's been given a time
   const m = applyOps(meal(), ops);
   commit([...ops, ...follow(m)]);
+}
+/** A meal that's to be as soon as possible, and hasn't been started, moves with the time. */
+function keepUp(m) {
+  if (m.asap && overtaken(m, nowMin())) commit(planOps(m));
 }
 /** What it takes to put these paths back as they are now. */
 const asTheyAre = (paths) => paths.map((p) => { const v = p.reduce((x, k) => x?.[k], meal()); return v === undefined ? { p, del: true } : { p, v: structuredClone(v) }; });
@@ -402,9 +409,10 @@ function homeView() {
   const over = (x) => !x.live && toMin(x.serveAt) < now - 720;
   const list = store.list();
   const [soon, past] = [list.filter((x) => !over(x)).sort((a, b) => (a.serveAt < b.serveAt ? -1 : 1)), list.filter(over)];
+  const soonest = (x) => x.asap && !x.live && !over(x);
   const card = (x) => `<li><a class="card meal" href="#/m/${esc(x.id)}${x.live ? "/cook" : ""}">
-      <span class="top"><b>${esc(x.name)}</b>${x.live ? '<span class="tag live">Cooking now</span>' : `<span class="tag">${daysAway(toMin(x.serveAt), now)}</span>`}</span>
-      <span class="sub">${esc(dayFmt.format(new Date(x.serveAt)))}, ${clock(toMin(x.serveAt))} · ${plural(x.dishes, "dish", "dishes")}${fromWhom(x)}</span>${coming(x)}</a></li>`;
+      <span class="top"><b>${esc(x.name)}</b>${x.live ? '<span class="tag live">Cooking now</span>' : `<span class="tag">${soonest(x) ? "as soon as possible" : daysAway(toMin(x.serveAt), now)}</span>`}</span>
+      <span class="sub">${soonest(x) ? "" : `${esc(dayFmt.format(new Date(x.serveAt)))}, ${clock(toMin(x.serveAt))} · `}${plural(x.dishes, "dish", "dishes")}${fromWhom(x)}</span>${coming(x)}</a></li>`;
   const fromWhom = (x) => {
     if (x.by) return ` · ${esc(x.by)}'s`;
     return x.shared ? " · Shared" : "";
@@ -413,7 +421,9 @@ function homeView() {
   const coming = (x) => {
     if (x.live || over(x)) return "";
     if (!store.here(x.id)) return store.online ? "" : '<span class="sub">Not on this phone yet</span>';
-    const m = store.get(x.id), j = m.cooked && !m.paused ? null : nextJob(m, now);
+    const m = store.get(x.id);
+    if (floating(m)) return "";          // its first job is now, whenever that is
+    const j = m.cooked && !m.paused ? null : nextJob(m, now);
     const [ice] = stillFrozen(m, now);
     if (ice) return `<span class="sub">${icon("warn")} ${esc(ice.d.name)} ${frozenHead(ice)}</span>`;
     return j ? `<span class="sub">Next: ${esc(j.d.name)}, ${esc(j.st.name.toLowerCase())}, ${when(j.it.s, now)}</span>` : "";
@@ -458,7 +468,7 @@ function headline(m) {
   const s = m.schedule;
   const moved = m.live && s && s.serve !== s.target;
   const was = moved ? `<s>${clock(t)}</s>` : "";
-  return `<button class="hero headline" data-act="edit-meal"><span><span class="sub">Serving</span><b class="time">${clock(moved ? s.serve : t)}</b>${was}</span>
+  return `<button class="hero headline" data-act="edit-meal"><span><span class="sub">${s ? servingLabel(m) : "Serving"}</span><b class="time">${m.asap && !s ? "ASAP" : clock(moved ? s.serve : t)}</b>${was}</span>
     <span class="sub">${esc(dayFmt.format(t * 60000))}<br>For ${esc(m.guests || "?")} · ${plural(Number(m.cooks) || 1, "cook")}</span>${icon("edit")}<span class="vh">Edit the name, time and people</span></button>`;
 }
 
@@ -596,19 +606,19 @@ function planTab(m) {
   if (!items || !Object.keys(items).length) return `<div class="empty"><p>Add some dishes and the plan appears here.</p><a class="btn primary" href="#/m/${route.id}/dishes">Go to dishes</a></div>`;
   const first = Math.min(...Object.values(items).map((i) => i.s));
   let start = "";
-  if (!m.live && !m.paused && nextJob(m, nowMin())?.it.s < nowMin() - 1 && s.serve > nowMin() && !stillFrozen(m, nowMin()).length) {
+  if (!m.live && !m.paused && !m.asap && nextJob(m, nowMin())?.it.s < nowMin() - 1 && s.serve > nowMin() && !stillFrozen(m, nowMin()).length) {
     const p = plan(m, { from: Math.floor(nowMin()) });
     const catchUp = p.serve > s.target ? "Starting now, everything could be ready at " + clock(p.serve) + "." : "There's still time: press Start cooking and the plan will catch up.";
     start = `<div class="issues"><b>${icon("warn")} The ${first < nowMin() - 1 && !earlyJobs(m, nowMin()).some((x) => x.state === "done") ? "first" : "next"} job was due ${when(nextJob(m, nowMin()).it.s, nowMin())}</b><p>${catchUp}</p></div>`;
   }
-  const figs = [["First job", bigTime(when(first, s.serve))], ["Serving", bigTime(clock(s.serve))]];
-  if (s.serve - first < 1440) figs.push(["In all", bigTime(span(s.serve - first).replace(" min", "").replace(" h", "h"))]);
+  const figs = [["First job", bigTime(when(first, s.serve))], [servingLabel(m), bigTime(clock(s.serve))]];
+  if (s.serve - first < 1440 && !floating(m)) figs.push(["In all", bigTime(span(s.serve - first).replace(" min", "").replace(" h", "h"))]);
   return `${hero(figs)}${nudgeList(m)}
   ${frozenBox(m)}${start}${issuesBox(s)}${aheadList(m)}
   <div class="tools"><div class="seg" role="group" aria-label="Group the chart by">${[["dish", "By dish"], ["kit", "By equipment"]].map(([k, t]) => `<button data-act="gantt-by" data-id="${k}" aria-pressed="${ganttBy === k}">${t}</button>`).join("")}</div>
     <button class="btn icon" data-act="zoom" data-id="out" aria-label="Zoom out">−</button><button class="btn icon" data-act="zoom" data-id="in" aria-label="Zoom in">+</button></div>
   ${gantt(m, { ...s, items })}${pickedBar(m, items)}
-  <div class="tools">${!m.live && couldGoAhead(m).length ? `<button class="btn small" data-act="ahead">Move what can wait to the day before</button>` : ""}
+  <div class="tools">${!m.live && !m.asap && couldGoAhead(m).length ? `<button class="btn small" data-act="ahead">Move what can wait to the day before</button>` : ""}
     <button class="btn small" data-act="ask">${icon("spark")} Ask Claude</button>${aiReady() ? `<button class="btn small" data-act="write-notes">${icon("spark")} Write the cook's notes</button>` : ""}</div>
   <div class="tools"><h2>Run sheet</h2><button class="btn small" data-act="print">Print</button></div>
   ${sheetList(m, { ...s, items })}`;
@@ -913,14 +923,15 @@ function beforeView(m) {
   const early = first > nowMin();
   const ahead = aheadList(m);
   const wait = early ? span(first - nowMin()) : span(nowMin() - first) + " ago";
+  const figs = m.asap && first <= nowMin() + 60 ? [[servingLabel(m), bigTime(clock(s.serve))], ["in", bigTime(span(s.serve - nowMin()))]] : [["First job", bigTime(when(first, nowMin()))], [early ? "in" : "was due", bigTime(wait)]];
   const what = (x) => (x.oven ? esc(ovenText(m, x.oven)) : readable(x.dish, x.stage, `<b>${esc(x.dish.name)}</b>: ${esc(x.stage.name)}<small>${esc(describe(m, x.stage, x.item))}</small>`));
   const firstUp = (x) => `<li><time>${when(x.t, s.serve)}</time>${icon(x.oven ? "oven" : typeOf(x.stage))}<span>${what(x)}</span></li>`;
-  return `${hero([["First job", bigTime(when(first, nowMin()))], [early ? "in" : "was due", bigTime(wait)]])}
+  return `${hero(figs)}
       ${frozenBox(m)}
       <p>Cooking mode shows what to do now, runs the timers, and tells you when to start the next thing. If you slip, it can work the rest out again.</p>
       ${ahead}<h2>${ahead ? "Then" : "First up"}</h2><ul class="next">${firstJobs(m, ahead).map(firstUp).join("")}</ul>
-      <p class="hint">You can start early: it waits with you. Keep the page open for sounds${settings?.ntfy_available ? `, or set up <a href="#/settings">phone alerts</a> for when the screen is off` : ""}.</p>
-      ${remindBox(m)}${readyBox(m)}
+      <p class="hint">${m.asap ? "The times are worked out again when you start." : "You can start early: it waits with you."} Keep the page open for sounds${settings?.ntfy_available ? `, or set up <a href="#/settings">phone alerts</a> for when the screen is off` : ""}.</p>
+      ${floating(m) ? "" : remindBox(m)}${readyBox(m)}
       <div class="dock">${start}</div>`;
 }
 
@@ -1468,7 +1479,8 @@ function toast(text, { ms = 3500, action = "", run = null, alarm = false } = {})
 }
 
 const mealFields = (m) => `<label>Name<input name="name" value="${esc(m.name)}" maxlength="80" required></label>
-  <label>Serve at<input type="datetime-local" name="serveAt" value="${esc(m.serveAt)}" required></label>
+  <label>Serve at<input type="datetime-local" name="serveAt" value="${esc(m.serveAt)}" required ${m.asap ? "disabled" : ""}></label>
+  ${m.live || m.paused ? "" : `<label class="check"><input type="checkbox" name="asap" ${m.asap ? "checked" : ""}> As soon as possible</label>`}
   <label>People eating<input type="number" inputmode="numeric" name="guests" min="1" max="60" value="${esc(m.guests)}" required></label>`;
 
 function newMealSheet() {
@@ -1496,7 +1508,7 @@ function nextDate(m) {
 }
 function copySheet(m) {
   const busy = Object.keys(m.busy || {}).length, mine = store.get(KITCHEN);
-  openSheet("Copy to a new meal", `<form id="meal-form" data-copy="1">${mealFields({ ...m, name: m.name.replace(/( \(copy\))+$/, ""), serveAt: nextDate(m) })}
+  openSheet("Copy to a new meal", `<form id="meal-form" data-copy="1">${mealFields({ ...m, name: m.name.replace(/( \(copy\))+$/, ""), serveAt: nextDate(m), asap: null, live: null, paused: null })}
     ${busy ? `<label class="check"><input type="checkbox" name="busy"> Keep its busy times (${inOrder(m.busy).map((b) => esc(b.name)).join(", ")})</label>` : ""}
     ${mine && !sameKitchen(m, mine) ? '<label class="check"><input type="checkbox" name="mine"> Use your default kitchen, not this meal\'s</label>' : ""}</form>
     <p class="hint">Its dishes come too, and your notes from it. If the number of people changes, you'll be offered new timings for the dishes that depend on it.</p>`,
@@ -2595,7 +2607,7 @@ function timerSheet() {
 
 function shiftSheet(m) {
   const by = (n) => `<button class="btn" data-act="shift-by" data-id="${n}">${n > 0 ? "+" : "−"}${Math.abs(n)} min</button>`;
-  openSheet("Move dinner", `<p>Serving is set for ${clock(toMin(m.serveAt))}.</p><div class="row">${[-15, 15, 30, 45, 60].map(by).join("")}</div>`);
+  openSheet("Move dinner", `<p>Serving is set for ${clock(toMin(m.serveAt))}.</p><div class="row">${[-15, 15, 30, 45, 60].map(by).join("")}<button class="btn" data-act="soonest">As soon as possible</button></div>`);
 }
 
 const ovenSaid = (res) => { const x = meal().resources[res], t = meal().live.dials[res]?.t; return `${x.name}: ${t ? dial(x, t) + "°C" : "off"}`; };
@@ -2785,7 +2797,7 @@ const actions = {
     const from = mine || last;
     const id = uid();
     const m = {
-      kind: "meal", name: f.name.value.trim(), serveAt: f.serveAt.value, guests: Number(f.guests.value),
+      kind: "meal", name: f.name.value.trim(), serveAt: f.serveAt.value, guests: Number(f.guests.value), ...(f.asap.checked ? { asap: Math.floor(nowMin()) } : {}),
       ...(from ? kitchenOf(from) : { cooks: 1, resources: DEFAULT_KITCHEN() }), ...(last?.busy ? { busy: structuredClone(last.busy) } : {}), dishes: {}, schedule: null, live: null, alerts: [],
     };
     if (f.starter.checked) for (const [k, key] of ["turkey", "roasties", "parsnips", "pigs", "stuffing", "sprouts", "carrots", "redcabbage", "gravy", "breadsauce", "cranberry", "xmaspud"].entries()) {
@@ -2804,7 +2816,9 @@ const actions = {
     if (!f.reportValidity()) return;
     const guests = Number(f.guests.value);
     const rows = guests === Number(meal().guests) ? [] : resize(meal(), guests);
-    const ops = [{ p: ["name"], v: f.name.value.trim() }, { p: ["serveAt"], v: f.serveAt.value }, { p: ["guests"], v: guests }];
+    const ops = [{ p: ["name"], v: f.name.value.trim() }, { p: ["guests"], v: guests }];
+    if (!f.asap?.checked) ops.push({ p: ["serveAt"], v: f.serveAt.value });          // which ends "as soon as possible", if it was that: edit()
+    else if (!meal().asap) ops.push({ p: ["asap"], v: Math.floor(nowMin()) });
     closeSheet();
     change(ops, () => { if (rows.length) resizeSheet(rows); });
   },
@@ -2821,6 +2835,7 @@ const actions = {
     if (!f.reportValidity()) return;
     const was = Number(meal().guests), m = structuredClone(meal()), id = uid();
     Object.assign(m, { name: f.name.value.trim(), serveAt: f.serveAt.value, guests: Number(f.guests.value), live: null, alerts: [], alertsFor: null, schedule: null, cooked: null, chat: {}, notes: "", lastTime: m.notes || m.lastTime || "" });
+    if (f.asap.checked) m.asap = Math.floor(nowMin()); else delete m.asap;
     for (const k of ["paused", "early", "shop", ...(f.busy?.checked ? [] : ["busy"])]) delete m[k];
     for (const d of Object.values(m.dishes)) if (d.lib) d.forN ??= was;
     const made = f.mine?.checked ? applyOps(m, kitchenOps(m, store.get(KITCHEN))) : m;
@@ -3059,7 +3074,7 @@ const actions = {
   "start-cooking": () => {
     unlockAudio();
     askToNotify();
-    const late = missed(meal(), nowMin());
+    const late = meal().asap ? [] : missed(meal(), nowMin());
     if (!late.length) { begin(); return; }
     const rows = late.map(({ d, st, it }) => `<li class="card"><label class="check"><input type="checkbox" data-missed="${esc(st.id)}" checked><span><b>${esc(d.name)}: ${esc(st.name)}</b><small>${when(it.s, nowMin())}</small></span></label></li>`).join("");
     openSheet("Have these been done?", `<p>They were planned for before now. Untick anything that hasn't been.</p><ul class="cards">${rows}</ul>`,
@@ -3164,6 +3179,7 @@ const actions = {
     } catch (e) { show(`That didn't work: ${e.message}`); }
   },
   shift: () => shiftSheet(meal()),
+  soonest: () => replanSheet(soonestOps(meal(), nowMin())),
   "shift-by": (n) => replanSheet([{ p: ["serveAt"], v: localInput(new Date((toMin(meal().serveAt) + Number(n)) * 60000)) }]),
 
   "say-what": () => { saidSheet(); if (!$('[data-act="listen"]')) $("#said").focus(); },
@@ -3352,6 +3368,7 @@ document.addEventListener("change", async (e) => {
   leaving = true;
   setTimeout(() => { leaving = false; render(); }, 0);
   if (el.name === "list" && el.form?.id === "send-form") { $("[data-newlist]").hidden = !!el.value; return; }
+  if (el.name === "asap") { el.form.serveAt.disabled = el.checked; return; }
   const what = Object.keys(whenChanged).find((k) => el.dataset[k] !== undefined);
   if (what) await whenChanged[what](el);
 });
@@ -3427,6 +3444,7 @@ setInterval(() => {
   tick();
   void ring();
   const m = meal();
+  if (m?.asap && beats % 10 === 0 && !document.hidden) keepUp(m);
   if (m?.live && cookingPage()) {
     const lock = $("#unlock");
     if (lock) lock.hidden = muted() || audio?.state === "running";

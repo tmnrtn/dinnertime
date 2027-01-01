@@ -1,7 +1,7 @@
 /* Putting a meal into words: for the page, for alerts, and for Claude. Pure functions, no DOM; everything returned is
  * plain text, so it still has to go through esc() on its way into the page. */
 import {
-  KINDS, TOLERANCE, BREATHER, asPlaced, DISH_UP, span, toMin, isHot, dial, inOrder, resourcesFor, cookCount, cookName, busyTimes, liveStages, liveItems, drift,
+  KINDS, TOLERANCE, BREATHER, asPlaced, DISH_UP, span, toMin, isHot, dial, inOrder, resourcesFor, cookCount, cookName, busyTimes, liveStages, liveItems, drift, localInput, floating,
 } from "./planner.js";
 import { LIBRARY } from "./library.js";
 import { agenda, readings } from "./cooking.js";
@@ -18,10 +18,12 @@ export const clock = (t) => clockFmt.format(t * 60000);
 export const dayKey = (t) => new Date(t * 60000).toDateString();
 /** 14:05, or "Thu 14:05" when it isn't on the same day as `ref`. */
 export const when = (t, ref) => (dayKey(t) === dayKey(ref) ? clock(t) : `${shortDay.format(t * 60000)} ${clock(t)}`);
-export const localInput = (d) => {
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+export { localInput };
+/** What the serving time of a meal is called, when it may only be the soonest it could be. */
+export function servingLabel(m) {
+  if (!m.asap || m.live) return "Serving";
+  return floating(m) ? "Serving, if you start now" : "Serving, at the soonest";
+}
 
 /* ---------- stages ---------- */
 
@@ -313,7 +315,8 @@ export function mealText(m, now, { full = true } = {}) {
     const late = s?.late?.[d.id] ? `, expected ${span(s.late[d.id])} late` : "";
     return `Dish ${d.name} [dish_id ${d.id}], ready ${readyText(d)} (ready_before ${d.readyBefore || 0})${kg}${contains}${d.serveLast ? ", goes straight to the table" : ""}${late}`;
   };
-  const expected = s && s.serve !== s.target ? ` (currently expected ${at(s.serve)})` : "";
+  let expected = s && s.serve !== s.target ? ` (currently expected ${at(s.serve)})` : "";
+  if (m.asap && !m.live) expected += `, which is the soonest it can be${floating(m) ? " if cooking starts now" : ""}: the cook wants it as soon as possible`;
   let state = ", still planning";
   if (m.live) state = ", cooking under way";
   else if (m.cooked) state = ", finished";
