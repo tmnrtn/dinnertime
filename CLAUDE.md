@@ -38,6 +38,8 @@ The repository is public: no addresses, host names, tokens or names of real peop
 - `planner.js` stays free of the DOM and deterministic. `check()` in `tests/planner.test.js` re-checks every hard rule
   independently; extend it if you add a rule. A field that changes the plan has to go in `stampOf()`, and one that changes an
   alert in `alertStamp()`, or devices won't notice each other's edits.
+- "As soon as possible" is `asap`, the minute the plan starts from. Its times move only through `asapOps()`, only before cooking, and never over a time
+  somebody has chosen (`soon` on the op). Starting to cook clears it.
 - When a scheduling rule changes, raise the version in `stampOf()`. A field most meals don't have goes in only when it's there, so that
   adding it doesn't make every plan look out of date.
 - A dish's timings go with what they were for (`kg`, `forN`, `done`, `rolled`, `frozen`). Change those through `retime()`, and keep

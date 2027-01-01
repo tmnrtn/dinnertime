@@ -29,7 +29,8 @@ function mealIdeas(m) {
   const out = [];
   if (cookCount(m) < 6) out.push({ text: `One more person to help (${cookCount(m) + 1} cooks)`, ops: [{ p: ["cooks"], v: cookCount(m) + 1 }], bother: 6 });
   if (Number(m.breather ?? BREATHER) > 0) out.push({ text: "No breather after each prep job", ops: [{ p: ["breather"], v: 0 }], bother: 2 });
-  for (const by of [15, 30]) { const t = toMin(m.serveAt) + by; out.push({ text: `Serve ${span(by)} later, at ${clock(t)}`, ops: [{ p: ["serveAt"], v: localInput(new Date(t * 60000)) }], bother: 5 + by / 5 }); }
+  // A meal that's to be as soon as possible isn't offered a later time: that's for the cook to choose.
+  if (!m.asap || m.live) for (const by of [15, 30]) { const t = toMin(m.serveAt) + by; out.push({ text: `Serve ${span(by)} later, at ${clock(t)}`, ops: [{ p: ["serveAt"], v: localInput(new Date(t * 60000)) }], bother: 5 + by / 5 }); }
   return out;
 }
 

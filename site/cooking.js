@@ -1,6 +1,6 @@
 /* What happens while cooking, as pure functions: what's due, the ops behind each button, what Claude may change once
  * food is on, and the record kept afterwards. Ops are {p: path, v: value} (store.js). */
-import { isHot, inOrder, dial, liveStages, liveItems, ovenSteps, span, asPlaced, tapsOf, alerts, stampOf, reminders } from "./planner.js";
+import { isHot, inOrder, dial, liveStages, liveItems, ovenSteps, span, asPlaced, tapsOf, alerts, stampOf, reminders, plan as planFor, soonest, localInput, ASAP_KEEP } from "./planner.js";
 import { applyOp } from "./store.js";
 
 export const applyOps = (m, ops) => ops.reduce((d, op) => applyOp(d, op), structuredClone(m));
@@ -140,8 +140,30 @@ export function missed(m, now) {
   return inOrder(m.dishes).flatMap((d) => d.stages.map((st) => ({ d, st, it: m.schedule.items[st.id] })))
     .filter((x) => x.it && (x.st.hands || x.st.uses) && live[x.st.id].state === "waiting" && x.it.s < today).sort((a, b) => a.it.s - b.it.s);
 }
+const asText = (t) => localInput(new Date(t * 60000));
+/** For a meal that's to be as soon as possible: when that is, if it starts now. None if that's been worked out already, and only just;
+ *  `exact` does it again anyway. `asap` is the minute it's from, and the serving time is kept with it like any other. They're marked
+ *  so that they never replace a time somebody has chosen, or the times of a meal that's being cooked. */
+export function asapOps(m, now, exact = false) {
+  if (!m.asap || m.live) return [];
+  const fresh = !exact && now >= m.asap && now - m.asap <= ASAP_KEEP;
+  if (fresh && m.schedule?.of === stampOf(m)) return [];
+  const from = fresh ? m.asap : Math.floor(now);
+  const serve = Object.keys(m.dishes).length ? soonest(m, from) : from;
+  return [{ p: ["asap"], v: from }, { p: ["serveAt"], v: asText(serve) }].map((op) => ({ ...op, idle: true, soon: true }));
+}
+/** Serve it as soon as it can be, while it's being cooked. */
+export const soonestOps = (m, now) => [{ p: ["serveAt"], v: asText(soonest(m, now)) }];
+
 /** Start cooking, with what's been done already. `done` is ids of stages the cook says are done, which is taken as when they were planned. */
 export function beginOps(m, now, done = []) {
+  if (m.asap) {
+    // Now it has a start, it has a time like any other meal, and that won't move by itself.
+    const set = asapOps(m, now, true), timed = applyOps(m, set), { asap: _, ...rest } = timed;
+    const ops = [{ p: ["serveAt"], v: timed.serveAt }, { p: ["schedule"], v: { ...planFor(timed), of: stampOf(rest) } }];
+    rest.schedule = ops.at(-1).v;
+    return [...ops, ...beginOps(rest, now, done), { p: ["asap"], del: true }];
+  }
   const { items, serve } = m.schedule;
   let after = m;
   for (const sid of done) after = applyOps(after, earlyOps(after, sid, Math.min(now, items[sid].e)));

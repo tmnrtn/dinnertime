@@ -51,6 +51,11 @@ const clockOn = (day, hm) => {
   return toMin(d);
 };
 const hhmm = (t) => { const d = new Date(t * 60000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+/** A date as it's kept in `serveAt`, and as a date and time field wants it. */
+export const localInput = (d) => {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 export const isHot = (r) => !!(r && KINDS[r.kind]?.hot);
 export const inOrder = (map) =>
   Object.values(map || {}).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1));
@@ -163,6 +168,7 @@ export function stampOf(meal) {
     inOrder(meal.dishes).map((d) => [d.id, num(d.readyBefore), d.stages.map((st) => [
       st.id, minutes(st), !!st.hands, st.uses || "", num(st.space), num(st.temp), tolerance(st), num(st.maxWait), st.after || "",
       st.ahead || "", st.ahead === "at" ? [num(st.aheadDays), st.aheadAt] : "", st.who || "", num(st.every), ...extra(st)]), ...(d.serveLast ? ["last"] : [])]),
+    ...(meal.asap && !meal.live ? [["asap", num(meal.asap)]] : []),
     ...(Object.keys(before).length ? [Object.entries(before).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, t]) => [k, num(t.s), t.e === undefined ? "" : num(t.e), num(t.ext), t.res || "", !!t.alt])] : []),
   ]);
 }
@@ -174,7 +180,7 @@ export function alertStamp(meal) {
     meal.schedule?.serve, sorted(meal.schedule?.items).map(([k, it]) => [k, it.s, it.e, it.res, it.cook]), meal.nag ?? NAG, sorted(meal.names), cookCount(meal),
     inOrder(meal.resources).map((r) => [r.id, r.name, r.fan, r.preheat, r.capacity]),
     inOrder(meal.dishes).map((d) => [d.id, d.name, d.lib, d.stages.map((st) => [st.id, st.name, st.note, st.everyText, st.every, st.min, st.temp, st.check, st.alt, ...(st.once?.length ? [st.once] : [])])]),
-    ...(meal.live ? [] : ["planned", meal.name, meal.quiet, sorted(tapsOf(meal))]), sorted(meal.live?.stages), sorted(meal.live?.dials), sorted(meal.live?.timers), meal.live?.served,
+    ...(meal.live ? [] : ["planned", meal.name, meal.quiet, sorted(tapsOf(meal)), ...(meal.asap ? ["asap"] : [])]), sorted(meal.live?.stages), sorted(meal.live?.dials), sorted(meal.live?.timers), meal.live?.served,
   ]);
 }
 
@@ -610,7 +616,8 @@ function search(model, ctx, rounds, prefer) {
 }
 
 /** Schedule a meal. In a live meal pass {now}: what's done or running stays put and nothing starts before now.
- *  {from} gives the same "nothing before" rule to a meal that isn't being cooked yet.
+ *  {from} gives the same "nothing before" rule to a meal that isn't being cooked yet. One that's to be as soon as possible
+ *  has it in `asap`, the minute it was worked out from, so that the plan is the same on every device.
  *  Returns { of, target, serve, dishUp, late, items: {stageId: {s, e, res, cook}}, issues: [{kind, dish, stage, text}] }. */
 export function plan(meal, opts = {}) {
   const breather = Math.max(0, Number(meal.breather ?? BREATHER) || 0);
@@ -691,7 +698,7 @@ const isFinishing = (n) => n.last && n.fixed && !n.fixed.done;
 
 function solve(meal, { now = null, from = null, rounds = 400 }, breather) {
   const cooking = !!meal.live && now !== null;
-  const floorAt = cooking ? Math.floor(now) : from;
+  const floorAt = cooking ? Math.floor(now) : from ?? (meal.live ? null : Number(meal.asap) || null);
   const wanted = dishUpTime(meal, cooking);
   const model = build(meal, cooking ? now : -Infinity, stagesSoFar(meal, cooking, now), wanted);
   const dishUp = model.nodes.some((n) => n.atMeal) ? wanted : 0;
@@ -735,6 +742,21 @@ function solve(meal, { now = null, from = null, rounds = 400 }, breather) {
   const items = best ? itemsOf(model, best.res.at) : {};
   const issues = best ? compromises(model, best.res.at, { ...ctx, all, late, live: cooking }) : [];
   return { of: stampOf(meal), target, serve, dishUp, late: Object.fromEntries([...late].filter(([, v]) => v).map(([d, v]) => [d.id, v])), items, issues };
+}
+
+/** The soonest a meal could be served if nothing starts before `from`, in minutes. Nothing is given up for it but breathing space:
+ *  a starter keeps its place before the meal, and a pudding that needs longer comes after it. In a live meal `from` is now. */
+export function soonest(meal, from) {
+  const floor = Math.floor(from);
+  const at = (t) => plan({ ...meal, serveAt: t * 60000 }, meal.live ? { now: from } : { from: floor });
+  // How late it would all be for `t`. A dish for before the meal that's late would hold the meal up too.
+  const wait = (p) => p.serve - p.target + Math.max(0, ...inOrder(meal.dishes).filter((d) => leadOf(d) >= 0).map((d) => p.late[d.id] || 0));
+  let t = floor, p = at(t);
+  for (let k = 0; k < 8 && wait(p); k++) { t += wait(p); p = at(t); }
+  // That can be later than it need be: everything was late, and the order was found for that. So see what less time does.
+  const fits = (by) => { const q = t - by > floor && at(t - by); return q && !wait(q) && q.issues.length <= p.issues.length ? q : null; };
+  for (const by of [30, 15, 10, 5]) for (let q = fits(by); q; q = fits(by)) { t -= by; p = q; }
+  return Math.max(t, floor + p.dishUp);
 }
 
 /* What a plan couldn't do as asked, a kind at a time, for compromises(). `add(kind, d, st, text, more)` reports one. */
@@ -1083,10 +1105,22 @@ export function earlyJobs(meal, now) {
 /** The next thing to do in a meal that isn't being cooked: {d, st, it}, or null. */
 export const nextJob = (meal, now) => (meal?.schedule && !meal.live ? jobsLeft(meal, now)[0] || null : null);
 
+/** How long a time worked out as the soonest is good for. Shorter, and it would change while it's being read. */
+export const ASAP_KEEP = 5;
+/** A meal that's to be as soon as possible, when that isn't any more: something should have been started by now, and hasn't been. */
+export function overtaken(meal, now) {
+  if (!meal.asap || meal.live || !meal.schedule || now - meal.asap <= ASAP_KEEP) return false;
+  const live = liveStages(meal, now);
+  const todo = (x) => x.type === "oven" || (x.type === "start" && (x.stage.hands || x.stage.uses) && live[x.stage.id].state === "waiting");
+  return runSheet(meal, meal.schedule).some((x) => x.t >= meal.asap && x.t < now - ASAP_KEEP && todo(x));
+}
+/** Whether its times only hold if cooking starts now. Once something's been done, such as a turkey going into the fridge, they're real ones. */
+export const floating = (meal) => !!meal.asap && !meal.live && !meal.cooked && !Object.keys(tapsOf(meal)).length;
+
 /** Reminders for a planned meal: each job before the day, and the first one of the day itself. They're marked `plan`, which is
  *  what lets the server send them when nothing's being cooked. */
 export function planAlerts(meal, now, words) {
-  if (meal.live || meal.quiet || !meal.schedule || (meal.cooked && !meal.paused)) return [];
+  if (meal.live || meal.quiet || !meal.schedule || (meal.cooked && !meal.paused) || floating(meal)) return [];
   const out = [];
   const add = (id, when, title, body, priority = 3) => out.push({ id, at: Math.round(when * 60000), title, body, priority, plan: true });
   const day = dayOf(meal), left = jobsLeft(meal, now);

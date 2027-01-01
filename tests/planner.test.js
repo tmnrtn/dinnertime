@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { plan, ovenSteps, runSheet, drift, alerts, liveStages, liveItems, toMin, CHANGEOVER, KINDS, dial, reminders,
-  busyTimes, pinOf, couldGoAhead, stampOf, alertStamp, LEFTOVERS, asPlaced, earlyJobs, nextJob, planAlerts, stillFrozen } from "../site/planner.js";
+  busyTimes, pinOf, couldGoAhead, stampOf, alertStamp, LEFTOVERS, asPlaced, earlyJobs, nextJob, planAlerts, stillFrozen, soonest, overtaken, floating, localInput } from "../site/planner.js";
 import { LIBRARY, GENERIC, CATEGORIES, CONTAINS, find, turkeyMinutes, weightFor, doneChoices } from "../site/library.js";
 
 let n = 0;
@@ -873,4 +873,60 @@ test("reminders for a planned meal: the jobs before the day, then the first one 
   assert.equal(planAlerts({ ...m, notBefore: "12:45" }, now).find((a) => a.id === "first-soon").at / 60000, Math.min(first, toMin("2026-12-25T12:45")));
   for (const o of [{ quiet: true }, { live: { stages: {} } }, { cooked: { stages: {} } }]) assert.deepEqual(planAlerts({ ...m, ...o }, now), []);
   assert.notEqual(alertStamp(m), alertStamp({ ...m, quiet: true }));
+});
+
+/* ---------- as soon as possible ---------- */
+
+/** The meal as it's kept when it's to be as soon as possible from `now`, with its plan. */
+const asap = (m, now) => {
+  const x = { ...m, asap: now, serveAt: localInput(new Date(soonest(m, now) * 60000)) };
+  return { ...x, schedule: plan(x) };
+};
+
+test("as soon as possible: everything is ready on time, nothing starts before now, and it's the same everywhere", () => {
+  const now = toMin("2026-12-25T10:07");
+  for (const m of [christmas(), { ...christmas(), dishUp: 10, cooks: 2 }, meal([fromLibrary("roasties")]), meal([fromLibrary("chicken"), fromLibrary("carrots"), fromLibrary("smokedsalmon"), fromLibrary("xmaspud")])]) {
+    const x = asap(m, now), p = x.schedule;
+    check(x, p, { floor: now });
+    assert.equal(p.serve, toMin(x.serveAt));
+    for (const d of Object.values(x.dishes)) if (d.readyBefore >= 0) assert.equal(p.late[d.id], undefined, `${d.name} is late`);
+    assert.deepEqual(plan(structuredClone(x)), p);
+  }
+});
+
+test("as soon as possible is as long as the longest dish when nothing's in the way, and dishing up is part of it", () => {
+  const now = toMin("2026-12-25T18:00");
+  const long = dish("Long", [stage({ min: 20, hands: true }), stage({ min: 60, uses: "hob" })]), short = dish("Short", [stage({ min: 30, uses: "hob" })]);
+  assert.equal(soonest(meal([long, short]), now), now + 80);
+  assert.equal(soonest(meal([long, short], { dishUp: 10 }), now), now + 90);
+  assert.equal(soonest(meal([dish("Hot", [stage({ min: 40, uses: "oven", temp: 180 })])]), now), now + 55, "the oven has to heat up");
+  // a starter keeps its place, and holds the meal up if it has to
+  assert.equal(soonest(meal([dish("Soup", [stage({ min: 30, uses: "hob" })], { readyBefore: 20 })]), now), now + 50);
+  // a pudding doesn't
+  assert.equal(soonest(meal([short, dish("Pudding", [stage({ min: 180, uses: "hob" })], { readyBefore: -60 })]), now), now + 30);
+});
+
+test("as soon as possible can be after midnight, or days away", () => {
+  const late = toMin("2026-12-25T23:30");
+  const x = asap(meal([dish("Pie", [stage({ min: 90, uses: "hob" })])]), late);
+  assert.equal(x.serveAt, "2026-12-26T01:00");
+  assert.equal(x.schedule.serve, toMin(x.serveAt));
+  const now = toMin("2026-12-20T18:00");
+  const thaw = asap(meal([dish("Turkey", [stage({ min: 5, hands: true, awake: true }), stage({ min: 2880, thaw: true }), stage({ min: 60, uses: "oven", temp: 180 })])]), now);
+  check(thaw, thaw.schedule, { floor: now });
+  assert.ok(thaw.schedule.serve >= now + 2945 && thaw.schedule.serve < now + 2945 + 1440);
+});
+
+test("its times only hold for a few minutes, until something's been done", () => {
+  const now = toMin("2026-12-25T18:00"), a = stage({ min: 10, hands: true }), x = asap(meal([dish("A", [a, stage({ min: 60, uses: "hob" })])]), now);
+  assert.equal(overtaken(x, now + 5), false);
+  assert.equal(overtaken(x, now + 7), true);
+  assert.equal(overtaken({ ...x, asap: undefined }, now + 7), false);
+  assert.equal(floating(x), true);
+  assert.deepEqual(planAlerts(x, now, {}), [], "nobody's told to start something that can start any time");
+  const begun = { ...x, early: { [a.id]: { s: now, e: now + 10 } } };
+  assert.equal(floating(begun), false);
+  assert.equal(overtaken({ ...x, live: { stages: {} } }, now + 60), false);
+  assert.notEqual(stampOf(x), stampOf({ ...x, asap: now + 1 }));
+  assert.equal(stampOf({ ...x, live: { stages: {} } }), stampOf({ ...x, asap: undefined, live: { stages: {} } }), "once it's being cooked it's a time like any other");
 });

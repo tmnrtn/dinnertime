@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { plan, toMin, liveStages, stampOf, runSheet } from "../site/planner.js";
 import { LIBRARY } from "../site/library.js";
 import { agenda, applyOps, readActions, protect, record, surprises, startOps, doneOps, extendOps, undoOps, dialLogOps, undoDialOps, adjustOps, earlyOps,
-  undoEarlyOps, missed, beginOps, pauseOps, resumeOps, readingOps, readings, estimate, withActs, lateTicks, keptPlan, startOverOps, nudgesDue, nudgeOps } from "../site/cooking.js";
+  undoEarlyOps, missed, beginOps, pauseOps, resumeOps, readingOps, readings, estimate, withActs, lateTicks, keptPlan, startOverOps, nudgesDue, nudgeOps, asapOps, soonestOps } from "../site/cooking.js";
 import { alerts } from "../site/planner.js";
 import { dishFrom, dishFromAi, dishFromRecipe, recipeFromAi, recipeChange, notesOps, onceFrom, newOnce, longer, amountsFor, bundle, unbundle, fanTemp, minutesIn, menuDishes, resize, kitchenOf, sameKitchen, kitchenOps } from "../site/suggest.js";
 import { recipeFor, madeFor, notesOff, shoppingList } from "../site/shopping.js";
@@ -571,4 +571,43 @@ test("two phones: neither's first tick wipes the other's, and planning can't und
   // starting again from the beginning still knows what was done before the first time
   const ticked = applyOps(m, a), begun = applyOps(ticked, beginOps(ticked, 300)), stopped = applyOps(begun, pauseOps(begun, 400));
   assert.deepEqual(Object.keys(applyOps(stopped, startOverOps(stopped)).early), ["t1"]);
+});
+
+test("as soon as possible: worked out from now, kept for a few minutes, and never over a time somebody has chosen", () => {
+  const now = T - 1000;
+  let m = { ...meal(), live: null, asap: now, schedule: null };
+  m = applyOps(m, asapOps(m, now));
+  m.schedule = plan(m);
+  assert.equal(m.schedule.serve, toMin(m.serveAt));
+  assert.ok(Math.min(...Object.values(m.schedule.items).map((i) => i.s)) >= now);
+  assert.deepEqual(asapOps(m, now + 4), []);
+  const later = asapOps(m, now + 20);
+  assert.equal(toMin(applyOps(m, later).serveAt), toMin(m.serveAt) + 20);
+  const { asap: _, ...chosen } = m;
+  assert.deepEqual(applyOps({ ...chosen, serveAt: SERVE }, later), { ...chosen, serveAt: SERVE });
+  const live = { ...m, live: { stages: {} } };
+  assert.deepEqual(applyOps(live, later), live);
+  assert.deepEqual(asapOps(live, now + 20), []);
+  // another change is fitted in from the same minute, so that every device gets the same
+  assert.equal(asapOps({ ...m, cooks: 2 }, now + 3)[0].v, now);
+});
+
+test("starting to cook a meal that's as soon as possible gives it a time, from then", () => {
+  const now = T - 1000;
+  let m = { ...meal(), live: null, asap: now, schedule: null };
+  m = applyOps(m, asapOps(m, now));
+  m.schedule = plan(m);
+  const was = toMin(m.serveAt), on = applyOps(m, beginOps(m, now + 42.5));
+  assert.equal(on.asap, undefined);
+  assert.equal(toMin(on.serveAt), was + 42);
+  assert.deepEqual([on.schedule.serve, on.live.target], [was + 42, was + 42]);
+  assert.equal(on.schedule.of, stampOf(on), "the plan is up to date");
+  assert.equal(on.live.plan.t1.s, on.schedule.items.t1.s);
+});
+
+test("dinner can be brought forward to the soonest it can be while it's being cooked", () => {
+  const m = meal(), now = when(m, "t1") - 120;
+  const next = applyOps(m, soonestOps(m, now)), p = plan(next, { now });
+  assert.equal(p.serve, toMin(next.serveAt));
+  assert.ok(p.serve <= T - 90, "most of the two hours");
 });
