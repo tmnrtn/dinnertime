@@ -43,12 +43,15 @@ function makeRoom(writing) {
 
 const key = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
+/** Whether an `idle` or `soon` op has been overtaken by what's happened to the meal since (see applyOp()). */
+const overtaken = (doc, op) => (op.idle && doc?.live) || (op.soon && !doc?.asap);
+
 /** `new` on an op for a whole document starts it only if there isn't one: a device that hasn't seen it can't replace it. `init` does the
  *  same for part of one, such as the first tick on a list. `idle` is part of planning: from a phone that was offline, it mustn't
  *  replace the times of a meal that somebody has started cooking since. `soon` is the soonest a meal could be, worked out again as
  *  time goes by: it mustn't replace a time that somebody has chosen since. */
 export function applyOp(doc, op) {
-  if ((op.idle && doc?.live) || (op.soon && !doc?.asap)) return doc;
+  if (overtaken(doc, op)) return doc;
   if (!op.p.length) return op.new && Object.keys(doc || {}).length ? doc : structuredClone(op.v);
   let node = doc;
   for (const k of op.p.slice(0, -1)) {

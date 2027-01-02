@@ -410,9 +410,14 @@ function homeView() {
   const list = store.list();
   const [soon, past] = [list.filter((x) => !over(x)).sort((a, b) => (a.serveAt < b.serveAt ? -1 : 1)), list.filter(over)];
   const soonest = (x) => x.asap && !x.live && !over(x);
+  const tag = (x) => {
+    if (x.live) return '<span class="tag live">Cooking now</span>';
+    return `<span class="tag">${soonest(x) ? "as soon as possible" : daysAway(toMin(x.serveAt), now)}</span>`;
+  };
+  const day = (x) => (soonest(x) ? "" : esc(dayFmt.format(new Date(x.serveAt))) + ", " + clock(toMin(x.serveAt)) + " · ");
   const card = (x) => `<li><a class="card meal" href="#/m/${esc(x.id)}${x.live ? "/cook" : ""}">
-      <span class="top"><b>${esc(x.name)}</b>${x.live ? '<span class="tag live">Cooking now</span>' : `<span class="tag">${soonest(x) ? "as soon as possible" : daysAway(toMin(x.serveAt), now)}</span>`}</span>
-      <span class="sub">${soonest(x) ? "" : `${esc(dayFmt.format(new Date(x.serveAt)))}, ${clock(toMin(x.serveAt))} · `}${plural(x.dishes, "dish", "dishes")}${fromWhom(x)}</span>${coming(x)}</a></li>`;
+      <span class="top"><b>${esc(x.name)}</b>${tag(x)}</span>
+      <span class="sub">${day(x)}${plural(x.dishes, "dish", "dishes")}${fromWhom(x)}</span>${coming(x)}</a></li>`;
   const fromWhom = (x) => {
     if (x.by) return ` · ${esc(x.by)}'s`;
     return x.shared ? " · Shared" : "";
@@ -468,7 +473,8 @@ function headline(m) {
   const s = m.schedule;
   const moved = m.live && s && s.serve !== s.target;
   const was = moved ? `<s>${clock(t)}</s>` : "";
-  return `<button class="hero headline" data-act="edit-meal"><span><span class="sub">${s ? servingLabel(m) : "Serving"}</span><b class="time">${m.asap && !s ? "ASAP" : clock(moved ? s.serve : t)}</b>${was}</span>
+  const shown = moved ? s.serve : t;
+  return `<button class="hero headline" data-act="edit-meal"><span><span class="sub">${s ? servingLabel(m) : "Serving"}</span><b class="time">${m.asap && !s ? "ASAP" : clock(shown)}</b>${was}</span>
     <span class="sub">${esc(dayFmt.format(t * 60000))}<br>For ${esc(m.guests || "?")} · ${plural(Number(m.cooks) || 1, "cook")}</span>${icon("edit")}<span class="vh">Edit the name, time and people</span></button>`;
 }
 
@@ -1478,10 +1484,13 @@ function toast(text, { ms = 3500, action = "", run = null, alarm = false } = {})
   toastTimer = setTimeout(() => { el.classList.remove("on"); placeToast(false); }, ms);
 }
 
-const mealFields = (m) => `<label>Name<input name="name" value="${esc(m.name)}" maxlength="80" required></label>
+const mealFields = (m) => {
+  const checked = m.asap ? "checked" : "";
+  return `<label>Name<input name="name" value="${esc(m.name)}" maxlength="80" required></label>
   <label>Serve at<input type="datetime-local" name="serveAt" value="${esc(m.serveAt)}" required ${m.asap ? "disabled" : ""}></label>
-  ${m.live || m.paused ? "" : `<label class="check"><input type="checkbox" name="asap" ${m.asap ? "checked" : ""}> As soon as possible</label>`}
+  ${m.live || m.paused ? "" : `<label class="check"><input type="checkbox" name="asap" ${checked}> As soon as possible</label>`}
   <label>People eating<input type="number" inputmode="numeric" name="guests" min="1" max="60" value="${esc(m.guests)}" required></label>`;
+};
 
 function newMealSheet() {
   const d = new Date();
