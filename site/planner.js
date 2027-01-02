@@ -696,9 +696,16 @@ const dishUpTime = (meal, cooking) => (cooking && meal.live.served ? 0 : Math.ma
 /** Whether it's a dish's last stage, and under way. */
 const isFinishing = (n) => n.last && n.fixed && !n.fixed.done;
 
+/** The soonest anything may start: now while cooking, else `from`, else the meal's "as soon as possible" before cooking. */
+function startFloor(meal, cooking, now, from) {
+  if (cooking) return Math.floor(now);
+  if (from !== null && from !== undefined) return from;
+  return meal.live ? null : Number(meal.asap) || null;
+}
+
 function solve(meal, { now = null, from = null, rounds = 400 }, breather) {
   const cooking = !!meal.live && now !== null;
-  const floorAt = cooking ? Math.floor(now) : from ?? (meal.live ? null : Number(meal.asap) || null);
+  const floorAt = startFloor(meal, cooking, now, from);
   const wanted = dishUpTime(meal, cooking);
   const model = build(meal, cooking ? now : -Infinity, stagesSoFar(meal, cooking, now), wanted);
   const dishUp = model.nodes.some((n) => n.atMeal) ? wanted : 0;
@@ -748,14 +755,14 @@ function solve(meal, { now = null, from = null, rounds = 400 }, breather) {
  *  a starter keeps its place before the meal, and a pudding that needs longer comes after it. In a live meal `from` is now. */
 export function soonest(meal, from) {
   const floor = Math.floor(from);
-  const at = (t) => plan({ ...meal, serveAt: t * 60000 }, meal.live ? { now: from } : { from: floor });
-  // How late it would all be for `t`. A dish for before the meal that's late would hold the meal up too.
-  const wait = (p) => p.serve - p.target + Math.max(0, ...inOrder(meal.dishes).filter((d) => leadOf(d) >= 0).map((d) => p.late[d.id] || 0));
+  const at = (when) => plan({ ...meal, serveAt: when * 60000 }, meal.live ? { now: from } : { from: floor });
+  // How late it would all be for `when`. A dish for before the meal that's late would hold the meal up too.
+  const wait = (got) => got.serve - got.target + Math.max(0, ...inOrder(meal.dishes).filter((d) => leadOf(d) >= 0).map((d) => got.late[d.id] || 0));
   let t = floor, p = at(t);
   for (let k = 0; k < 8 && wait(p); k++) { t += wait(p); p = at(t); }
   // That can be later than it need be: everything was late, and the order was found for that. So see what less time does.
-  const fits = (by) => { const q = t - by > floor && at(t - by); return q && !wait(q) && q.issues.length <= p.issues.length ? q : null; };
-  for (const by of [30, 15, 10, 5]) for (let q = fits(by); q; q = fits(by)) { t -= by; p = q; }
+  const sooner = (by) => { const q = t - by > floor && at(t - by); return q && !wait(q) && q.issues.length <= p.issues.length ? q : null; };
+  for (const by of [30, 15, 10, 5]) for (let q = sooner(by); q; q = sooner(by)) { t -= by; p = q; }
   return Math.max(t, floor + p.dishUp);
 }
 

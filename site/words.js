@@ -1,7 +1,7 @@
 /* Putting a meal into words: for the page, for alerts, and for Claude. Pure functions, no DOM; everything returned is
  * plain text, so it still has to go through esc() on its way into the page. */
 import {
-  KINDS, TOLERANCE, BREATHER, asPlaced, DISH_UP, span, toMin, isHot, dial, inOrder, resourcesFor, cookCount, cookName, busyTimes, liveStages, liveItems, drift, localInput, floating,
+  KINDS, TOLERANCE, BREATHER, asPlaced, DISH_UP, span, toMin, isHot, dial, inOrder, resourcesFor, cookCount, cookName, busyTimes, liveStages, liveItems, drift, floating,
 } from "./planner.js";
 import { LIBRARY } from "./library.js";
 import { agenda, readings } from "./cooking.js";
@@ -18,7 +18,7 @@ export const clock = (t) => clockFmt.format(t * 60000);
 export const dayKey = (t) => new Date(t * 60000).toDateString();
 /** 14:05, or "Thu 14:05" when it isn't on the same day as `ref`. */
 export const when = (t, ref) => (dayKey(t) === dayKey(ref) ? clock(t) : `${shortDay.format(t * 60000)} ${clock(t)}`);
-export { localInput };
+export { localInput } from "./planner.js";
 /** What the serving time of a meal is called, when it may only be the soonest it could be. */
 export function servingLabel(m) {
   if (!m.asap || m.live) return "Serving";

@@ -159,7 +159,8 @@ export const soonestOps = (m, now) => [{ p: ["serveAt"], v: asText(soonest(m, no
 export function beginOps(m, now, done = []) {
   if (m.asap) {
     // Now it has a start, it has a time like any other meal, and that won't move by itself.
-    const set = asapOps(m, now, true), timed = applyOps(m, set), { asap: _, ...rest } = timed;
+    const set = asapOps(m, now, true), timed = applyOps(m, set), rest = { ...timed };
+    delete rest.asap;
     const ops = [{ p: ["serveAt"], v: timed.serveAt }, { p: ["schedule"], v: { ...planFor(timed), of: stampOf(rest) } }];
     rest.schedule = ops.at(-1).v;
     return [...ops, ...beginOps(rest, now, done), { p: ["asap"], del: true }];
